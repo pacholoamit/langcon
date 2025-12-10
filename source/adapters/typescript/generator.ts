@@ -24,6 +24,9 @@ import type {
 	ExpressionNode,
 	IdentifierNode,
 	LiteralNode,
+	TemplateLiteralNode,
+	ListComprehensionNode,
+	DictComprehensionNode,
 	ReturnStatementNode,
 	IfStatementNode,
 	ForStatementNode,
@@ -178,6 +181,7 @@ export class TypeScriptGenerator implements IGenerator {
 		return [
 			'Identifier',
 			'Literal',
+			'TemplateLiteral',
 			'BinaryExpression',
 			'UnaryExpression',
 			'CallExpression',
@@ -186,6 +190,8 @@ export class TypeScriptGenerator implements IGenerator {
 			'ArrayExpression',
 			'ObjectExpression',
 			'ArrowFunctionExpression',
+			'ListComprehension',
+			'DictComprehension',
 		].includes(node.type);
 	}
 
@@ -266,6 +272,11 @@ export class TypeScriptGenerator implements IGenerator {
 	): string {
 		const lines: string[] = [];
 
+		// Generate JSDoc from docstring
+		if (node.docstring) {
+			lines.push(this.generateJSDoc(node.docstring, []));
+		}
+
 		// Decorators (as comments for now, since TS decorators need special config)
 		if (node.decorators) {
 			for (const decorator of node.decorators) {
@@ -342,6 +353,17 @@ export class TypeScriptGenerator implements IGenerator {
 	): string {
 		const lines: string[] = [];
 		const indent = this.getIndent();
+
+		// Generate JSDoc from docstring
+		if (node.docstring) {
+			const jsdoc = this.generateJSDoc(node.docstring, node.parameters);
+			// Add indent to each line of JSDoc
+			lines.push(
+				...jsdoc
+					.split('\n')
+					.map((line: string) => (line ? indent + line : line)),
+			);
+		}
 
 		// Decorators
 		if (node.decorators) {
@@ -472,6 +494,11 @@ export class TypeScriptGenerator implements IGenerator {
 		context: ConversionContext,
 	): string {
 		const lines: string[] = [];
+
+		// Generate JSDoc from docstring
+		if (node.docstring) {
+			lines.push(this.generateJSDoc(node.docstring, node.parameters));
+		}
 
 		// Decorators
 		if (node.decorators) {
@@ -862,6 +889,13 @@ export class TypeScriptGenerator implements IGenerator {
 				return this.generateLiteral(node as LiteralNode);
 			}
 
+			case 'TemplateLiteral': {
+				return this.generateTemplateLiteral(
+					node as TemplateLiteralNode,
+					context,
+				);
+			}
+
 			case 'BinaryExpression': {
 				return this.generateBinary(node as BinaryExpressionNode, context);
 			}
@@ -896,6 +930,20 @@ export class TypeScriptGenerator implements IGenerator {
 			case 'ArrowFunctionExpression': {
 				return this.generateArrowFunction(
 					node as ArrowFunctionExpressionNode,
+					context,
+				);
+			}
+
+			case 'ListComprehension': {
+				return this.generateListComprehension(
+					node as ListComprehensionNode,
+					context,
+				);
+			}
+
+			case 'DictComprehension': {
+				return this.generateDictComprehension(
+					node as DictComprehensionNode,
 					context,
 				);
 			}
@@ -950,6 +998,40 @@ export class TypeScriptGenerator implements IGenerator {
 	}
 
 	/**
+	 * Generate template literal (from Python f-strings)
+	 */
+	private generateTemplateLiteral(
+		node: TemplateLiteralNode,
+		context: ConversionContext,
+	): string {
+		let result = '`';
+
+		for (let i = 0; i < node.quasis.length; i++) {
+			// Escape backticks and ${} in the quasi parts
+			result += this.escapeTemplateLiteral(node.quasis[i]!);
+
+			// Add expression if there is one
+			if (i < node.expressions.length) {
+				result +=
+					'${' + this.generateExpression(node.expressions[i]!, context) + '}';
+			}
+		}
+
+		result += '`';
+		return result;
+	}
+
+	/**
+	 * Escape string for template literal
+	 */
+	private escapeTemplateLiteral(str: string): string {
+		return str
+			.replace(/\\/g, '\\\\')
+			.replace(/`/g, '\\`')
+			.replace(/\$\{/g, '\\${');
+	}
+
+	/**
 	 * Escape string for output
 	 */
 	private escapeString(str: string): string {
@@ -960,6 +1042,176 @@ export class TypeScriptGenerator implements IGenerator {
 			.replace(/\n/g, '\\n')
 			.replace(/\r/g, '\\r')
 			.replace(/\t/g, '\\t');
+	}
+
+	/**
+	 * Generate JSDoc comment from Python docstring
+	 * Parses Google-style docstrings and converts to JSDoc format
+	 */
+	private generateJSDoc(
+		docstring: string,
+		parameters: ParameterNode[],
+	): string {
+		const lines: string[] = ['/**'];
+		const docLines = docstring.trim().split('\n');
+
+		// Parse the docstring sections
+		let currentSection = 'description';
+		let descriptionLines: string[] = [];
+		const args: Array<{name: string; description: string}> = [];
+		let returnDesc = '';
+
+		for (const line of docLines) {
+			const trimmed = line.trim();
+
+			// Check for section headers (Google style)
+			if (trimmed === 'Args:' || trimmed === 'Arguments:') {
+				currentSection = 'args';
+				continue;
+			}
+
+			if (trimmed === 'Returns:' || trimmed === 'Return:') {
+				currentSection = 'returns';
+				continue;
+			}
+
+			if (trimmed === 'Raises:' || trimmed === 'Yields:') {
+				currentSection = 'other';
+				continue;
+			}
+
+			// Process content based on current section
+			switch (currentSection) {
+				case 'description': {
+					if (trimmed) {
+						descriptionLines.push(trimmed);
+					}
+
+					break;
+				}
+
+				case 'args': {
+					// Parse "name: description" or "name (type): description"
+					const argMatch = /^\s*(\w+)(?:\s*\([^)]+\))?:\s*(.*)$/.exec(trimmed);
+					if (argMatch) {
+						args.push({name: argMatch[1]!, description: argMatch[2] ?? ''});
+					} else if (args.length > 0 && trimmed) {
+						// Continuation of previous arg description
+						args[args.length - 1]!.description += ' ' + trimmed;
+					}
+
+					break;
+				}
+
+				case 'returns': {
+					if (trimmed) {
+						returnDesc += (returnDesc ? ' ' : '') + trimmed;
+					}
+
+					break;
+				}
+				// No default
+			}
+		}
+
+		// Add description
+		for (const desc of descriptionLines) {
+			lines.push(` * ${desc}`);
+		}
+
+		// Add blank line before params if there are any
+		if ((args.length > 0 || returnDesc) && descriptionLines.length > 0) {
+			lines.push(' *');
+		}
+
+		// Add @param tags
+		for (const arg of args) {
+			// Find matching parameter type
+			const param = parameters.find(p => p.name.name === arg.name);
+			const typeStr = param?.typeAnnotation
+				? `{${this.generateType(param.typeAnnotation)}} `
+				: '';
+			lines.push(` * @param ${typeStr}${arg.name} - ${arg.description}`);
+		}
+
+		// Add @returns tag
+		if (returnDesc) {
+			lines.push(` * @returns ${returnDesc}`);
+		}
+
+		lines.push(' */');
+		return lines.join('\n');
+	}
+
+	/**
+	 * Generate list comprehension as array methods
+	 * Python: [x * 2 for x in items if x > 0]
+	 * TypeScript: items.filter(x => x > 0).map(x => x * 2)
+	 */
+	private generateListComprehension(
+		node: ListComprehensionNode,
+		context: ConversionContext,
+	): string {
+		if (node.clauses.length === 0) {
+			return '[]';
+		}
+
+		// Get the first clause (we support single clause for now)
+		const clause = node.clauses[0]!;
+		const varName = this.generateIdentifier(clause.variable);
+		const iterable = this.generateExpression(clause.iterable, context);
+		const expr = this.generateExpression(node.expression, context);
+
+		// Build the chain: iterable.filter().map()
+		let result = iterable;
+
+		// Add filter if there's a condition
+		if (clause.condition) {
+			const condition = this.generateExpression(clause.condition, context);
+			result += `.filter(${varName} => ${condition})`;
+		}
+
+		// Add map for the expression (unless it's just the variable)
+		if (expr !== varName) {
+			result += `.map(${varName} => ${expr})`;
+		}
+
+		return result;
+	}
+
+	/**
+	 * Generate dict comprehension as Object.fromEntries
+	 * Python: {k: v * 2 for k, v in items.items()}
+	 * TypeScript: Object.fromEntries(items.map(([k, v]) => [k, v * 2]))
+	 */
+	private generateDictComprehension(
+		node: DictComprehensionNode,
+		context: ConversionContext,
+	): string {
+		if (node.clauses.length === 0) {
+			return '{}';
+		}
+
+		// Get the first clause
+		const clause = node.clauses[0]!;
+		const varName = this.generateIdentifier(clause.variable);
+		const iterable = this.generateExpression(clause.iterable, context);
+		const keyExpr = this.generateExpression(node.keyExpression, context);
+		const valueExpr = this.generateExpression(node.valueExpression, context);
+
+		// Build the chain
+		let innerExpr = iterable;
+
+		// Add filter if there's a condition
+		if (clause.condition) {
+			const condition = this.generateExpression(clause.condition, context);
+			innerExpr += `.filter(${varName} => ${condition})`;
+		}
+
+		// Map to key-value pairs
+		innerExpr += `.map(${varName} => [${keyExpr}, ${valueExpr}])`;
+
+		return `Object.fromEntries(${innerExpr})`;
 	}
 
 	/**
@@ -978,6 +1230,16 @@ export class TypeScriptGenerator implements IGenerator {
 		// Python 'in' operator becomes includes() for arrays
 		if (operator === 'in') {
 			return `${right}.includes(${left})`;
+		}
+
+		// Convert Python == to TypeScript ===
+		if (operator === '==') {
+			operator = '===';
+		}
+
+		// Convert Python != to TypeScript !==
+		if (operator === '!=') {
+			operator = '!==';
 		}
 
 		return `${left} ${operator} ${right}`;

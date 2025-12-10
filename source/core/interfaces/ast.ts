@@ -27,9 +27,12 @@ export type ASTNodeType =
 	| 'AssignmentExpression'
 	| 'Identifier'
 	| 'Literal'
+	| 'TemplateLiteral'
 	| 'ArrayExpression'
 	| 'ObjectExpression'
 	| 'ArrowFunctionExpression'
+	| 'ListComprehension'
+	| 'DictComprehension'
 	| 'BlockStatement'
 	| 'Comment'
 	| 'Decorator'
@@ -71,6 +74,31 @@ export interface LiteralNode extends BaseASTNode {
 	raw?: string;
 }
 
+export interface TemplateLiteralNode extends BaseASTNode {
+	type: 'TemplateLiteral';
+	quasis: string[]; // String parts between expressions
+	expressions: ExpressionNode[]; // Interpolated expressions
+}
+
+export interface ComprehensionClause {
+	variable: IdentifierNode;
+	iterable: ExpressionNode;
+	condition?: ExpressionNode; // Optional if condition
+}
+
+export interface ListComprehensionNode extends BaseASTNode {
+	type: 'ListComprehension';
+	expression: ExpressionNode; // The expression to generate (e.g., x * 2)
+	clauses: ComprehensionClause[]; // for...in clauses with optional if conditions
+}
+
+export interface DictComprehensionNode extends BaseASTNode {
+	type: 'DictComprehension';
+	keyExpression: ExpressionNode; // Key expression (e.g., k)
+	valueExpression: ExpressionNode; // Value expression (e.g., v * 2)
+	clauses: ComprehensionClause[]; // for...in clauses with optional if conditions
+}
+
 export interface TypeAnnotationNode extends BaseASTNode {
 	type: 'TypeAnnotation';
 	typeName: string;
@@ -104,6 +132,7 @@ export interface FunctionDeclarationNode extends BaseASTNode {
 	isGenerator: boolean;
 	decorators?: DecoratorNode[];
 	genericParams?: GenericTypeNode[];
+	docstring?: string; // Python docstring for JSDoc generation
 }
 
 export interface MethodDeclarationNode extends BaseASTNode {
@@ -119,6 +148,7 @@ export interface MethodDeclarationNode extends BaseASTNode {
 	isAbstract: boolean;
 	decorators?: DecoratorNode[];
 	genericParams?: GenericTypeNode[];
+	docstring?: string; // Python docstring for JSDoc generation
 }
 
 export interface PropertyDeclarationNode extends BaseASTNode {
@@ -141,6 +171,7 @@ export interface ClassDeclarationNode extends BaseASTNode {
 	isAbstract: boolean;
 	decorators?: DecoratorNode[];
 	genericParams?: GenericTypeNode[];
+	docstring?: string; // Python docstring for JSDoc generation
 }
 
 export interface VariableDeclarationNode extends BaseASTNode {
@@ -297,6 +328,7 @@ export interface DecoratorNode extends BaseASTNode {
 export type ExpressionNode =
 	| IdentifierNode
 	| LiteralNode
+	| TemplateLiteralNode
 	| BinaryExpressionNode
 	| UnaryExpressionNode
 	| CallExpressionNode
@@ -304,7 +336,9 @@ export type ExpressionNode =
 	| AssignmentExpressionNode
 	| ArrayExpressionNode
 	| ObjectExpressionNode
-	| ArrowFunctionExpressionNode;
+	| ArrowFunctionExpressionNode
+	| ListComprehensionNode
+	| DictComprehensionNode;
 
 export type StatementNode =
 	| ExpressionStatementNode

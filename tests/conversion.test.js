@@ -1,9 +1,13 @@
 import test from 'ava';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {PythonParser} from '../dist/adapters/python/parser.js';
 import {TypeScriptGenerator} from '../dist/adapters/typescript/generator.js';
 import {PythonToTypeScriptAdapter} from '../dist/adapters/python-to-typescript.js';
 import {FileService} from '../dist/services/file-service.js';
 import {PathResolver} from '../dist/services/path-resolver.js';
+import {ConfigService} from '../dist/services/config-service.js';
 import {createConversionContext} from '../dist/core/interfaces/rules.js';
 
 // Parser Tests
@@ -247,6 +251,50 @@ test('PathResolver - checks supported extensions', t => {
 	t.false(resolver.isExtensionSupported('xyz'));
 });
 
+// F-string Tests
+test('PythonParser - parses f-strings', t => {
+	const parser = new PythonParser();
+	const code = `message = f"Hello, {name}"`;
+
+	const ast = parser.parse(code);
+	t.is(ast.type, 'Program');
+	t.is(ast.body.length, 1);
+	t.is(ast.body[0]?.type, 'VariableDeclaration');
+	t.is(ast.body[0]?.init?.type, 'TemplateLiteral');
+});
+
+test('PythonParser - parses f-strings with multiple expressions', t => {
+	const parser = new PythonParser();
+	const code = `greeting = f"{name} is {age} years old"`;
+
+	const ast = parser.parse(code);
+	t.is(ast.body[0]?.init?.type, 'TemplateLiteral');
+	t.is(ast.body[0]?.init?.quasis?.length, 3);
+	t.is(ast.body[0]?.init?.expressions?.length, 2);
+});
+
+test('PythonToTypeScriptAdapter - converts f-strings to template literals', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `def greet(name: str) -> str:
+    return f"Hello, {name}!"`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	// eslint-disable-next-line no-template-curly-in-string
+	t.true(result.targetCode.includes('`Hello, ${name}!`'));
+});
+
+test('PythonToTypeScriptAdapter - converts complex f-strings', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `message = f"{user.name} has {count} items"`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('`${'));
+	t.true(result.targetCode.includes('} has ${'));
+	t.true(result.targetCode.includes('} items`'));
+});
+
 // Integration Tests
 test('Integration - full conversion pipeline', t => {
 	const adapter = new PythonToTypeScriptAdapter();
@@ -273,4 +321,166 @@ test('Integration - type conversion', t => {
 	t.true(result.targetCode.includes('class Person'));
 	t.true(result.targetCode.includes('string'));
 	t.true(result.targetCode.includes('number'));
+});
+
+// List Comprehension Tests
+test('PythonParser - parses list comprehension', t => {
+	const parser = new PythonParser();
+	const code = `result = [x * 2 for x in items]`;
+
+	const ast = parser.parse(code);
+	t.is(ast.type, 'Program');
+	t.is(ast.body.length, 1);
+	t.is(ast.body[0]?.type, 'VariableDeclaration');
+	t.is(ast.body[0]?.init?.type, 'ListComprehension');
+});
+
+test('PythonParser - parses list comprehension with condition', t => {
+	const parser = new PythonParser();
+	const code = `evens = [x for x in numbers if x % 2 == 0]`;
+
+	const ast = parser.parse(code);
+	t.is(ast.body[0]?.init?.type, 'ListComprehension');
+	t.truthy(ast.body[0]?.init?.clauses?.[0]?.condition);
+});
+
+test('PythonToTypeScriptAdapter - converts list comprehension to map', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `result = [x * 2 for x in items]`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('items.map(x => x * 2)'));
+});
+
+test('PythonToTypeScriptAdapter - converts list comprehension with filter', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `evens = [x for x in numbers if x % 2 == 0]`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('.filter(x => x % 2 === 0)'));
+});
+
+test('PythonToTypeScriptAdapter - converts list comprehension with filter and map', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `doubled_evens = [x * 2 for x in numbers if x > 0]`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('.filter(x => x > 0)'));
+	t.true(result.targetCode.includes('.map(x => x * 2)'));
+});
+
+// JSDoc Generation Tests
+test('PythonToTypeScriptAdapter - converts docstring to JSDoc', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `def greet(name: str) -> str:
+    """Greet a person by name.
+
+    Args:
+        name: The name of the person to greet
+
+    Returns:
+        A greeting message
+    """
+    return f"Hello, {name}!"`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('/**'));
+	t.true(result.targetCode.includes('* Greet a person by name.'));
+	t.true(result.targetCode.includes('@param {string} name'));
+	t.true(result.targetCode.includes('@returns'));
+	t.true(result.targetCode.includes('*/'));
+});
+
+test('PythonToTypeScriptAdapter - converts simple docstring without sections', t => {
+	const adapter = new PythonToTypeScriptAdapter();
+	const python = `def hello():
+    """Say hello to the world."""
+    print("Hello!")`;
+
+	const result = adapter.convert(python);
+	t.true(result.success);
+	t.true(result.targetCode.includes('/**'));
+	t.true(result.targetCode.includes('* Say hello to the world.'));
+	t.true(result.targetCode.includes('*/'));
+});
+
+// ConfigService Tests
+test('ConfigService - returns default config when no file exists', t => {
+	const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'langcon-test-'));
+	const configService = new ConfigService(tempDir);
+	const config = configService.load();
+
+	t.is(config.recursive, false);
+	t.is(config.dryRun, false);
+	t.is(config.indentation, 'tabs');
+	t.is(config.generateJsdoc, true);
+
+	fs.rmSync(tempDir, {recursive: true});
+});
+
+test('ConfigService - loads config from .langconrc file', t => {
+	const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'langcon-test-'));
+	const configPath = path.join(tempDir, '.langconrc');
+
+	fs.writeFileSync(
+		configPath,
+		JSON.stringify({
+			sourceLanguage: 'python',
+			targetLanguage: 'typescript',
+			recursive: true,
+			indentation: 'spaces',
+			indentSize: 2,
+		}),
+	);
+
+	const configService = new ConfigService(tempDir);
+	const config = configService.load();
+
+	t.is(config.sourceLanguage, 'python');
+	t.is(config.targetLanguage, 'typescript');
+	t.is(config.recursive, true);
+	t.is(config.indentation, 'spaces');
+	t.is(config.indentSize, 2);
+	t.is(configService.getConfigPath(), configPath);
+
+	fs.rmSync(tempDir, {recursive: true});
+});
+
+test('ConfigService - merges options with loaded config', t => {
+	const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'langcon-test-'));
+	const configPath = path.join(tempDir, '.langconrc');
+
+	fs.writeFileSync(
+		configPath,
+		JSON.stringify({
+			sourceLanguage: 'python',
+			recursive: true,
+		}),
+	);
+
+	const configService = new ConfigService(tempDir);
+	configService.load();
+	const merged = configService.merge({dryRun: true});
+
+	t.is(merged.sourceLanguage, 'python');
+	t.is(merged.recursive, true);
+	t.is(merged.dryRun, true);
+
+	fs.rmSync(tempDir, {recursive: true});
+});
+
+test('ConfigService - creates default config file', t => {
+	const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'langcon-test-'));
+	const configPath = ConfigService.createDefaultConfig(tempDir);
+
+	t.true(fs.existsSync(configPath));
+	const content = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+	t.is(content.sourceLanguage, 'python');
+	t.is(content.targetLanguage, 'typescript');
+
+	fs.rmSync(tempDir, {recursive: true});
 });

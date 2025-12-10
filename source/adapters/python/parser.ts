@@ -25,6 +25,10 @@ import type {
 	ExpressionNode,
 	IdentifierNode,
 	LiteralNode,
+	TemplateLiteralNode,
+	ListComprehensionNode,
+	DictComprehensionNode,
+	ComprehensionClause,
 	ReturnStatementNode,
 	IfStatementNode,
 	ForStatementNode,
@@ -46,6 +50,7 @@ type TokenType =
 	| 'IDENTIFIER'
 	| 'NUMBER'
 	| 'STRING'
+	| 'FSTRING'
 	| 'OPERATOR'
 	| 'DELIMITER'
 	| 'NEWLINE'
@@ -253,11 +258,50 @@ export class PythonParser implements IParser {
 	}
 
 	/**
+	 * Preprocess source code to handle multi-line docstrings
+	 * Converts multi-line triple-quoted strings to single-line representations
+	 */
+	private preprocessDocstrings(sourceCode: string): string {
+		let result = sourceCode;
+		const tripleQuotePatterns = ['"""', "'''"];
+
+		for (const quote of tripleQuotePatterns) {
+			let searchStart = 0;
+			while (true) {
+				const start = result.indexOf(quote, searchStart);
+				if (start === -1) break;
+
+				const end = result.indexOf(quote, start + 3);
+				if (end === -1) break;
+
+				// Extract the docstring content
+				const content = result.slice(start + 3, end);
+				// Replace newlines with a placeholder for single-line processing
+				const normalized = content.replace(/\n/g, '\\n');
+				// Replace the multi-line docstring with a normalized version
+				result =
+					result.slice(0, start) +
+					quote +
+					normalized +
+					quote +
+					result.slice(end + 3);
+
+				searchStart = start + 6 + normalized.length;
+			}
+		}
+
+		return result;
+	}
+
+	/**
 	 * Tokenize Python source code
 	 */
 	private tokenize(sourceCode: string): Token[] {
+		// Preprocess to handle multi-line docstrings
+		const processedCode = this.preprocessDocstrings(sourceCode);
+
 		const tokens: Token[] = [];
-		const lines = sourceCode.split('\n');
+		const lines = processedCode.split('\n');
 		let indentStack = [0];
 
 		for (let lineNum = 0; lineNum < lines.length; lineNum++) {
@@ -326,6 +370,22 @@ export class PythonParser implements IParser {
 						column: column + 1,
 					});
 					break;
+				}
+
+				// F-strings (f"..." or f'...')
+				if (
+					(char === 'f' || char === 'F') &&
+					column + 1 < line.length &&
+					(line[column + 1] === '"' || line[column + 1] === "'")
+				) {
+					const {token, endColumn} = this.tokenizeFString(
+						line,
+						column,
+						lineNum + 1,
+					);
+					tokens.push(token);
+					column = endColumn;
+					continue;
 				}
 
 				// Strings
@@ -446,6 +506,80 @@ export class PythonParser implements IParser {
 		return {
 			token: {
 				type: 'STRING',
+				value,
+				line: lineNum,
+				column: start + 1,
+			},
+			endColumn: end,
+		};
+	}
+
+	private tokenizeFString(
+		line: string,
+		start: number,
+		lineNum: number,
+	): {token: Token; endColumn: number} {
+		// Skip the 'f' prefix
+		const quote = line[start + 1]!;
+		let end = start + 2;
+		let value = '';
+
+		// Parse the f-string content, keeping track of braces
+		while (end < line.length) {
+			const char = line[end]!;
+
+			if (char === '\\' && end + 1 < line.length) {
+				value += char + line[end + 1]!;
+				end += 2;
+				continue;
+			}
+
+			if (char === quote) {
+				end++;
+				break;
+			}
+
+			// Keep braces and their content as-is for later parsing
+			if (char === '{') {
+				// Handle escaped braces {{ -> {
+				if (end + 1 < line.length && line[end + 1] === '{') {
+					value += '{{';
+					end += 2;
+					continue;
+				}
+
+				// Find matching closing brace
+				let braceDepth = 1;
+				let braceEnd = end + 1;
+				while (braceEnd < line.length && braceDepth > 0) {
+					if (line[braceEnd] === '{') {
+						braceDepth++;
+					} else if (line[braceEnd] === '}') {
+						braceDepth--;
+					}
+
+					braceEnd++;
+				}
+
+				value += line.slice(end, braceEnd);
+				end = braceEnd;
+				continue;
+			}
+
+			// Handle escaped braces }} -> }
+			if (char === '}' && end + 1 < line.length && line[end + 1] === '}') {
+				value += '}}';
+				end += 2;
+				continue;
+			}
+
+			value += char;
+			end++;
+		}
+
+		return {
+			token: {
+				type: 'FSTRING',
 				value,
 				line: lineNum,
 				column: start + 1,
@@ -743,6 +877,14 @@ export class PythonParser implements IParser {
 		this.skipNewlines();
 		this.match('INDENT');
 
+		// Check for class docstring (string literal as first item)
+		let docstring: string | undefined;
+		if (this.check('STRING')) {
+			const token = this.advance();
+			docstring = token.value.replace(/\\n/g, '\n');
+			this.skipNewlines();
+		}
+
 		const body: Array<MethodDeclarationNode | PropertyDeclarationNode> = [];
 
 		while (!this.check('DEDENT') && !this.isAtEnd()) {
@@ -782,6 +924,7 @@ export class PythonParser implements IParser {
 			body,
 			isAbstract: false,
 			decorators: decorators.length > 0 ? decorators : undefined,
+			docstring,
 		};
 	}
 
@@ -810,6 +953,9 @@ export class PythonParser implements IParser {
 		this.match('DELIMITER', ':');
 		const body = this.parseBlock();
 
+		// Extract docstring from first statement if present
+		const docstring = this.extractDocstring(body);
+
 		return {
 			type: 'MethodDeclaration',
 			name,
@@ -822,6 +968,7 @@ export class PythonParser implements IParser {
 			isProtected: false,
 			isAbstract: false,
 			decorators: decorators.length > 0 ? decorators : undefined,
+			docstring,
 		};
 	}
 
@@ -878,6 +1025,9 @@ export class PythonParser implements IParser {
 		this.match('DELIMITER', ':');
 		const body = this.parseBlock();
 
+		// Extract docstring from first statement if present
+		const docstring = this.extractDocstring(body);
+
 		return {
 			type: 'FunctionDeclaration',
 			name,
@@ -887,6 +1037,7 @@ export class PythonParser implements IParser {
 			isAsync,
 			isGenerator: false,
 			decorators: decorators.length > 0 ? decorators : undefined,
+			docstring,
 		};
 	}
 
@@ -1551,6 +1702,12 @@ export class PythonParser implements IParser {
 			} as LiteralNode;
 		}
 
+		// F-strings -> Template literals
+		if (this.check('FSTRING')) {
+			const token = this.advance();
+			return this.parseFStringValue(token.value);
+		}
+
 		if (this.check('KEYWORD', 'True')) {
 			this.advance();
 			return {type: 'Literal', value: true, raw: 'true'} as LiteralNode;
@@ -1573,49 +1730,86 @@ export class PythonParser implements IParser {
 			return expr;
 		}
 
-		// List literal
+		// List literal or list comprehension
 		if (this.match('DELIMITER', '[')) {
-			const elements: ExpressionNode[] = [];
+			// Check if this is a list comprehension
+			// We need to peek ahead to see if there's a 'for' keyword
+			if (!this.check('DELIMITER', ']') && !this.isAtEnd()) {
+				const firstExpr = this.parseExpression();
 
-			while (!this.check('DELIMITER', ']') && !this.isAtEnd()) {
-				elements.push(this.parseExpression());
-				if (!this.match('DELIMITER', ',')) {
-					break;
+				// Check for 'for' keyword - indicates list comprehension
+				if (this.check('KEYWORD', 'for')) {
+					return this.parseListComprehension(firstExpr);
 				}
+
+				// Regular list literal
+				const elements: ExpressionNode[] = [firstExpr];
+				while (this.match('DELIMITER', ',')) {
+					if (this.check('DELIMITER', ']')) break;
+					elements.push(this.parseExpression());
+				}
+
+				this.match('DELIMITER', ']');
+				return {
+					type: 'ArrayExpression',
+					elements,
+				};
 			}
 
+			// Empty list
 			this.match('DELIMITER', ']');
-
 			return {
 				type: 'ArrayExpression',
-				elements,
+				elements: [],
 			};
 		}
 
-		// Dict literal
+		// Dict literal or dict comprehension
 		if (this.match('DELIMITER', '{')) {
+			// Check for empty dict
+			if (this.check('DELIMITER', '}')) {
+				this.advance();
+				return {
+					type: 'ObjectExpression',
+					properties: [],
+				};
+			}
+
+			const key = this.parseExpression();
+			this.match('DELIMITER', ':');
+			const value = this.parseExpression();
+
+			// Check for 'for' keyword - indicates dict comprehension
+			if (this.check('KEYWORD', 'for')) {
+				return this.parseDictComprehension(key, value);
+			}
+
+			// Regular dict literal
 			const properties: Array<{
 				key: IdentifierNode | LiteralNode;
 				value: ExpressionNode;
 				computed: boolean;
 				shorthand: boolean;
-			}> = [];
-
-			while (!this.check('DELIMITER', '}') && !this.isAtEnd()) {
-				const key = this.parseExpression();
-				this.match('DELIMITER', ':');
-				const value = this.parseExpression();
-
-				properties.push({
+			}> = [
+				{
 					key: key as IdentifierNode | LiteralNode,
 					value,
 					computed: false,
 					shorthand: false,
-				});
+				},
+			];
 
-				if (!this.match('DELIMITER', ',')) {
-					break;
-				}
+			while (this.match('DELIMITER', ',')) {
+				if (this.check('DELIMITER', '}')) break;
+				const nextKey = this.parseExpression();
+				this.match('DELIMITER', ':');
+				const nextValue = this.parseExpression();
+				properties.push({
+					key: nextKey as IdentifierNode | LiteralNode,
+					value: nextValue,
+					computed: false,
+					shorthand: false,
+				});
 			}
 
 			this.match('DELIMITER', '}');
@@ -1640,5 +1834,211 @@ export class PythonParser implements IParser {
 			name: token.value,
 			originalName: token.value,
 		};
+	}
+
+	/**
+	 * Parse f-string value into a TemplateLiteralNode
+	 * F-string: f"Hello {name}, you are {age} years old"
+	 * Template:  `Hello ${name}, you are ${age} years old`
+	 */
+	private parseFStringValue(value: string): TemplateLiteralNode {
+		const quasis: string[] = [];
+		const expressions: ExpressionNode[] = [];
+
+		let currentQuasi = '';
+		let i = 0;
+
+		while (i < value.length) {
+			const char = value[i]!;
+
+			// Handle escaped braces
+			if (char === '{' && i + 1 < value.length && value[i + 1] === '{') {
+				currentQuasi += '{';
+				i += 2;
+				continue;
+			}
+
+			if (char === '}' && i + 1 < value.length && value[i + 1] === '}') {
+				currentQuasi += '}';
+				i += 2;
+				continue;
+			}
+
+			// Expression start
+			if (char === '{') {
+				quasis.push(currentQuasi);
+				currentQuasi = '';
+
+				// Find the matching closing brace
+				let braceDepth = 1;
+				let exprStart = i + 1;
+				let exprEnd = exprStart;
+
+				while (exprEnd < value.length && braceDepth > 0) {
+					if (value[exprEnd] === '{') {
+						braceDepth++;
+					} else if (value[exprEnd] === '}') {
+						braceDepth--;
+					}
+
+					if (braceDepth > 0) {
+						exprEnd++;
+					}
+				}
+
+				// Extract and parse the expression
+				const exprStr = value.slice(exprStart, exprEnd);
+
+				// Handle format specifiers (e.g., {value:.2f} -> just use value)
+				const colonIdx = exprStr.indexOf(':');
+				const cleanExpr =
+					colonIdx !== -1 ? exprStr.slice(0, colonIdx) : exprStr;
+
+				// Create an identifier or parse as expression
+				const trimmedExpr = cleanExpr.trim();
+				if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(trimmedExpr)) {
+					// Simple identifier
+					expressions.push({
+						type: 'Identifier',
+						name: trimmedExpr,
+						originalName: trimmedExpr,
+					} as IdentifierNode);
+				} else {
+					// More complex expression - parse it
+					const exprParser = new PythonParser();
+					try {
+						const ast = exprParser.parse(`x = ${trimmedExpr}`);
+						if (
+							ast.body.length > 0 &&
+							ast.body[0]?.type === 'VariableDeclaration'
+						) {
+							const varDecl = ast.body[0] as VariableDeclarationNode;
+							if (varDecl.init) {
+								expressions.push(varDecl.init);
+							} else {
+								expressions.push({
+									type: 'Identifier',
+									name: trimmedExpr,
+								} as IdentifierNode);
+							}
+						} else {
+							expressions.push({
+								type: 'Identifier',
+								name: trimmedExpr,
+							} as IdentifierNode);
+						}
+					} catch {
+						// Fallback to identifier
+						expressions.push({
+							type: 'Identifier',
+							name: trimmedExpr,
+						} as IdentifierNode);
+					}
+				}
+
+				i = exprEnd + 1;
+				continue;
+			}
+
+			currentQuasi += char;
+			i++;
+		}
+
+		// Add the final quasi
+		quasis.push(currentQuasi);
+
+		return {
+			type: 'TemplateLiteral',
+			quasis,
+			expressions,
+		};
+	}
+
+	/**
+	 * Parse list comprehension: [expr for var in iterable if condition]
+	 */
+	private parseListComprehension(
+		expression: ExpressionNode,
+	): ListComprehensionNode {
+		const clauses = this.parseComprehensionClauses();
+		this.match('DELIMITER', ']');
+
+		return {
+			type: 'ListComprehension',
+			expression,
+			clauses,
+		};
+	}
+
+	/**
+	 * Parse dict comprehension: {key: value for var in iterable if condition}
+	 */
+	private parseDictComprehension(
+		keyExpression: ExpressionNode,
+		valueExpression: ExpressionNode,
+	): DictComprehensionNode {
+		const clauses = this.parseComprehensionClauses();
+		this.match('DELIMITER', '}');
+
+		return {
+			type: 'DictComprehension',
+			keyExpression,
+			valueExpression,
+			clauses,
+		};
+	}
+
+	/**
+	 * Parse comprehension clauses (for...in with optional if)
+	 */
+	private parseComprehensionClauses(): ComprehensionClause[] {
+		const clauses: ComprehensionClause[] = [];
+
+		while (this.check('KEYWORD', 'for')) {
+			this.advance(); // consume 'for'
+
+			const variable = this.parseIdentifier();
+			this.match('KEYWORD', 'in');
+			const iterable = this.parseOr(); // Use parseOr to avoid consuming 'if'
+
+			let condition: ExpressionNode | undefined;
+			if (this.check('KEYWORD', 'if')) {
+				this.advance(); // consume 'if'
+				condition = this.parseOr(); // Use parseOr to avoid consuming 'for'
+			}
+
+			clauses.push({
+				variable,
+				iterable,
+				condition,
+			});
+		}
+
+		return clauses;
+	}
+
+	/**
+	 * Extract docstring from function/method body
+	 * Returns the docstring text if the first statement is a string literal
+	 */
+	private extractDocstring(body: BlockStatementNode): string | undefined {
+		if (body.body.length === 0) {
+			return undefined;
+		}
+
+		const firstStmt = body.body[0];
+		if (
+			firstStmt?.type === 'ExpressionStatement' &&
+			firstStmt.expression.type === 'Literal' &&
+			typeof firstStmt.expression.value === 'string'
+		) {
+			// This is a docstring - remove it from the body
+			const docstring = firstStmt.expression.value;
+			body.body.shift(); // Remove the docstring from the body
+			// Restore newlines that were escaped during preprocessing
+			return docstring.replace(/\\n/g, '\n');
+		}
+
+		return undefined;
 	}
 }
