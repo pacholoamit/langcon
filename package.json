@@ -1,0 +1,93 @@
+{
+	"name": "langcon",
+	"version": "0.0.0",
+	"license": "MIT",
+	"bin": "dist/cli.js",
+	"type": "module",
+	"engines": {
+		"node": ">=16"
+	},
+	"scripts": {
+		"build": "tsc && chmod +x dist/cli.js",
+		"dev": "tsc --watch",
+		"test": "xo && ava",
+		"prepack": "npm run build"
+	},
+	"files": [
+		"dist"
+	],
+	"dependencies": {
+		"ink": "^6.5.1",
+		"meow": "^14.0.0",
+		"react": "^19.2.1"
+	},
+	"devDependencies": {
+		"@types/react": "^19.2.1",
+		"@vdemedes/prettier-config": "^2.0.1",
+		"ava": "^6.4.1",
+		"chalk": "^5.2.0",
+		"eslint-config-xo-react": "^0.29.0",
+		"eslint-plugin-react": "^7.32.2",
+		"eslint-plugin-react-hooks": "^7.0.0",
+		"ink-testing-library": "^4.0.0",
+		"prettier": "^3.7.4",
+		"ts-node": "^10.9.1",
+		"typescript": "^5.0.3",
+		"xo": "^1.2.3"
+	},
+	"ava": {
+		"files": [
+			"tests/**/*.test.js"
+		]
+	},
+	"xo": {
+		"prettier": true,
+		"semicolon": true,
+		"react": true,
+		"rules": {
+			"react/prop-types": "off",
+			"react/react-in-jsx-scope": "off",
+			"react/prefer-read-only-props": "off",
+			"react/boolean-prop-naming": "off",
+			"react/jsx-sort-props": "off",
+			"react/jsx-no-leaked-render": "off",
+			"react/no-array-index-key": "off",
+			"@typescript-eslint/no-unnecessary-type-assertion": "off",
+			"@typescript-eslint/switch-exhaustiveness-check": "off",
+			"@typescript-eslint/class-literal-property-style": "off",
+			"@typescript-eslint/prefer-readonly": "off",
+			"@typescript-eslint/non-nullable-type-assertion-style": "off",
+			"@typescript-eslint/naming-convention": "off",
+			"@typescript-eslint/consistent-type-definitions": "off",
+			"@typescript-eslint/consistent-type-assertions": "off",
+			"@typescript-eslint/member-ordering": "off",
+			"@typescript-eslint/no-restricted-types": "off",
+			"@typescript-eslint/no-base-to-string": "off",
+			"@typescript-eslint/use-unknown-in-catch-callback-variable": "off",
+			"@typescript-eslint/consistent-type-exports": "off",
+			"@stylistic/lines-between-class-members": "off",
+			"unicorn/prevent-abbreviations": "off",
+			"unicorn/prefer-single-call": "off",
+			"unicorn/prefer-string-replace-all": "off",
+			"unicorn/filename-case": "off",
+			"unicorn/prefer-at": "off",
+			"unicorn/no-for-loop": "off",
+			"unicorn/better-regex": "off",
+			"unicorn/no-negated-condition": "off",
+			"unicorn/prefer-ternary": "off",
+			"unicorn/catch-error-name": "off",
+			"unicorn/prefer-string-raw": "off",
+			"unicorn/text-encoding-identifier-case": "off",
+			"unicorn/no-useless-switch-case": "off",
+			"prefer-destructuring": "off",
+			"prefer-const": "off",
+			"capitalized-comments": "off",
+			"no-negated-condition": "off",
+			"n/prefer-global/process": "off",
+			"promise/prefer-await-to-then": "off",
+			"import-x/no-duplicates": "off",
+			"import-x/order": "off"
+		}
+	},
+	"prettier": "@vdemedes/prettier-config"
+}

@@ -1,0 +1,33 @@
+{
+	"compilerOptions": {
+		"outDir": "dist",
+		"module": "node20",
+		"moduleResolution": "node16",
+		"moduleDetection": "force",
+		"target": "esnext",
+		"lib": [
+			"DOM",
+			"DOM.Iterable",
+			"ES2023" // Node.js 20
+		],
+		"jsx": "react-jsx",
+		"declaration": true,
+		"newLine": "lf",
+		"stripInternal": true,
+		"erasableSyntaxOnly": true,
+		"strict": true,
+		"noImplicitReturns": true,
+		"noImplicitOverride": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUncheckedIndexedAccess": true,
+		"noPropertyAccessFromIndexSignature": true,
+		"noUncheckedSideEffectImports": true,
+		"noEmitOnError": true,
+		"useDefineForClassFields": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true
+	},
+	"include": ["source"]
+}
