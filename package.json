@@ -17,8 +17,8 @@
 		"dist"
 	],
 	"dependencies": {
+		"@inkjs/ui": "^2.0.0",
 		"ink": "^6.5.1",
-		"meow": "^14.0.0",
 		"react": "^19.2.1"
 	},
 	"devDependencies": {

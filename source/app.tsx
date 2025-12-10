@@ -1,9 +1,12 @@
 import {useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
-import type {CliFlags} from './cli.js';
 import {FileService} from './services/file-service.js';
 import {PathResolver} from './services/path-resolver.js';
 import {PythonToTypeScriptAdapter} from './adapters/python-to-typescript.js';
+import {
+	ConversionWizard,
+	type WizardResult,
+} from './components/ConversionWizard.js';
 import {
 	ConversionProgress,
 	type ConversionProgressProps,
@@ -15,15 +18,10 @@ import {
 import {
 	ErrorDisplay,
 	ValidationError,
-	HelpHint,
 	type ConversionError,
 } from './components/ErrorDisplay.js';
 
-type Props = {
-	flags: CliFlags;
-};
-
-type AppState = 'idle' | 'validating' | 'converting' | 'done' | 'error';
+type AppState = 'wizard' | 'validating' | 'converting' | 'done' | 'error';
 
 interface FileToConvert {
 	sourcePath: string;
@@ -31,60 +29,9 @@ interface FileToConvert {
 	relativePath: string;
 }
 
-function validateFlags(flags: CliFlags): string | null {
-	if (!flags.input) {
-		return 'Missing required option: --input (-i)';
-	}
-
-	if (!flags.from) {
-		return 'Missing required option: --from (-f)';
-	}
-
-	if (!flags.to) {
-		return 'Missing required option: --to (-t)';
-	}
-
-	const supportedLanguages = [
-		'python',
-		'py',
-		'typescript',
-		'ts',
-		'javascript',
-		'js',
-	];
-	if (!supportedLanguages.includes(flags.from.toLowerCase())) {
-		return `Unsupported source language: ${flags.from}. Supported: ${supportedLanguages.join(', ')}`;
-	}
-
-	if (!supportedLanguages.includes(flags.to.toLowerCase())) {
-		return `Unsupported target language: ${flags.to}. Supported: ${supportedLanguages.join(', ')}`;
-	}
-
-	// Currently only Python to TypeScript is supported
-	const normalizedFrom = flags.from.toLowerCase();
-	const normalizedTo = flags.to.toLowerCase();
-	if (
-		!(
-			(normalizedFrom === 'python' || normalizedFrom === 'py') &&
-			(normalizedTo === 'typescript' || normalizedTo === 'ts')
-		)
-	) {
-		return `Currently only Python to TypeScript conversion is supported. Got: ${flags.from} → ${flags.to}`;
-	}
-
-	return null;
-}
-
-function normalizeLanguage(lang: string): string {
-	const lower = lang.toLowerCase();
-	if (lower === 'py') return 'python';
-	if (lower === 'ts') return 'typescript';
-	if (lower === 'js') return 'javascript';
-	return lower;
-}
-
-export default function App({flags}: Props) {
-	const [appState, setAppState] = useState<AppState>('idle');
+export default function App() {
+	const [appState, setAppState] = useState<AppState>('wizard');
+	const [wizardResult, setWizardResult] = useState<WizardResult | null>(null);
 	const [validationError, setValidationError] = useState<string | null>(null);
 	const [progress, setProgress] = useState<ConversionProgressProps>({
 		currentFile: '',
@@ -95,23 +42,44 @@ export default function App({flags}: Props) {
 	const [errors, setErrors] = useState<ConversionError[]>([]);
 	const [stats, setStats] = useState<ConversionSummaryStats | null>(null);
 
+	const handleWizardComplete = (result: WizardResult) => {
+		setWizardResult(result);
+		setAppState('validating');
+	};
+
 	useEffect(() => {
+		if (appState !== 'validating' || !wizardResult) {
+			return;
+		}
+
 		async function runConversion() {
-			// Validate flags
-			const error = validateFlags(flags);
-			if (error) {
-				setValidationError(error);
+			const {
+				inputPath: rawInputPath,
+				outputPath: rawOutputPath,
+				sourceLanguage,
+				targetLanguage,
+				options,
+			} = wizardResult!;
+
+			// Currently only Python to TypeScript is supported
+			if (
+				!(
+					sourceLanguage === 'python' &&
+					(targetLanguage === 'typescript' || targetLanguage === 'javascript')
+				)
+			) {
+				setValidationError(
+					`Currently only Python to TypeScript conversion is supported. Got: ${sourceLanguage} → ${targetLanguage}`,
+				);
 				setAppState('error');
 				return;
 			}
-
-			setAppState('validating');
 
 			const fileService = new FileService();
 			const pathResolver = new PathResolver();
 
 			// Resolve input path
-			const inputPath = pathResolver.resolve(flags.input!);
+			const inputPath = pathResolver.resolve(rawInputPath);
 
 			// Check if input exists
 			if (!fileService.exists(inputPath)) {
@@ -123,18 +91,12 @@ export default function App({flags}: Props) {
 			const isDirectory = fileService.isDirectory(inputPath);
 
 			// Determine output path
-			let outputDir: string;
-			if (flags.output) {
-				outputDir = pathResolver.resolve(flags.output);
-			} else {
-				// Default to current directory
-				outputDir = process.cwd();
-			}
+			const outputDir = pathResolver.resolve(rawOutputPath);
 
 			// Get source extension
-			const sourceExt = pathResolver.languageToExtension(flags.from!);
+			const sourceExt = pathResolver.languageToExtension(sourceLanguage);
 			if (!sourceExt) {
-				setValidationError(`Unknown source language: ${flags.from}`);
+				setValidationError(`Unknown source language: ${sourceLanguage}`);
 				setAppState('error');
 				return;
 			}
@@ -143,14 +105,10 @@ export default function App({flags}: Props) {
 			const filesToConvert: FileToConvert[] = [];
 
 			if (isDirectory) {
-				const ignorePatterns = flags.ignore
-					? flags.ignore.split(',').map(p => p.trim())
-					: [];
-
 				const files = fileService.readDirectory(inputPath, {
-					recursive: flags.recursive,
+					recursive: options.recursive,
 					extensions: [sourceExt],
-					ignorePatterns,
+					ignorePatterns: [],
 				});
 
 				for (const file of files) {
@@ -158,7 +116,7 @@ export default function App({flags}: Props) {
 						file.path,
 						inputPath,
 						outputDir,
-						flags.to!,
+						targetLanguage,
 					);
 
 					filesToConvert.push({
@@ -172,14 +130,14 @@ export default function App({flags}: Props) {
 				const ext = pathResolver.extname(inputPath);
 				if (ext !== sourceExt) {
 					setValidationError(
-						`File extension .${ext} does not match source language ${flags.from} (.${sourceExt})`,
+						`File extension .${ext} does not match source language ${sourceLanguage} (.${sourceExt})`,
 					);
 					setAppState('error');
 					return;
 				}
 
 				const baseName = pathResolver.basename(inputPath, `.${ext}`);
-				const targetExt = pathResolver.languageToExtension(flags.to!);
+				const targetExt = pathResolver.languageToExtension(targetLanguage);
 				const targetPath = pathResolver.join(
 					outputDir,
 					`${baseName}.${targetExt}`,
@@ -194,7 +152,7 @@ export default function App({flags}: Props) {
 
 			if (filesToConvert.length === 0) {
 				setValidationError(
-					`No .${sourceExt} files found in ${inputPath}${flags.recursive ? ' (recursive)' : ''}`,
+					`No .${sourceExt} files found in ${inputPath}${options.recursive ? ' (recursive)' : ''}`,
 				);
 				setAppState('error');
 				return;
@@ -237,7 +195,7 @@ export default function App({flags}: Props) {
 						continue;
 					}
 
-					if (!flags.dryRun) {
+					if (!options.dryRun) {
 						const {written} = fileService.writeFile(
 							file.targetPath,
 							result.targetCode,
@@ -249,9 +207,6 @@ export default function App({flags}: Props) {
 						}
 					} else {
 						convertedCount++;
-						if (flags.verbose) {
-							// In dry run mode, we count as "would convert"
-						}
 					}
 				} catch (err) {
 					conversionErrors.push({
@@ -277,32 +232,22 @@ export default function App({flags}: Props) {
 				skippedFiles: skippedCount,
 				errorFiles: conversionErrors.length,
 				totalTime: endTime - startTime,
-				sourceLanguage: normalizeLanguage(flags.from!),
-				targetLanguage: normalizeLanguage(flags.to!),
+				sourceLanguage,
+				targetLanguage,
 			});
 
 			setAppState('done');
 		}
 
-		// Only run if we have input (not just showing help)
-		if (flags.input) {
-			runConversion().catch(err => {
-				setValidationError(err instanceof Error ? err.message : String(err));
-				setAppState('error');
-			});
-		}
-	}, [flags]);
+		runConversion().catch(err => {
+			setValidationError(err instanceof Error ? err.message : String(err));
+			setAppState('error');
+		});
+	}, [appState, wizardResult]);
 
-	// Show help prompt if no input provided
-	if (!flags.input) {
-		return (
-			<Box flexDirection="column" marginY={1}>
-				<Text bold color="cyan">
-					Langcon - Code Language Converter
-				</Text>
-				<HelpHint />
-			</Box>
-		);
+	// Show wizard for initial setup
+	if (appState === 'wizard') {
+		return <ConversionWizard onComplete={handleWizardComplete} />;
 	}
 
 	// Validation error
@@ -310,7 +255,6 @@ export default function App({flags}: Props) {
 		return (
 			<Box flexDirection="column">
 				<ValidationError message={validationError} />
-				<HelpHint />
 			</Box>
 		);
 	}
@@ -334,10 +278,11 @@ export default function App({flags}: Props) {
 				<Text bold color="cyan">
 					Langcon - Conversion Complete
 				</Text>
-				{errors.length > 0 && (
-					<ErrorDisplay errors={errors} verbose={flags.verbose} />
-				)}
-				<ConversionSummary stats={stats} dryRun={flags.dryRun} />
+				{errors.length > 0 && <ErrorDisplay errors={errors} verbose={false} />}
+				<ConversionSummary
+					stats={stats}
+					dryRun={wizardResult?.options.dryRun ?? false}
+				/>
 			</Box>
 		);
 	}

@@ -1,9 +1,10 @@
 # Langcon
 
-A CLI tool for converting source code between programming languages. Built with [Ink](https://github.com/vadimdemedes/ink) for React-based command-line interfaces.
+A TUI (Terminal User Interface) tool for converting source code between programming languages. Built with [Ink](https://github.com/vadimdemedes/ink) and [@inkjs/ui](https://github.com/vadimdemedes/ink-ui) for React-based interactive command-line interfaces.
 
 ## Features
 
+- Interactive TUI wizard for easy conversion setup
 - Convert Python code to TypeScript
 - Single file and directory conversion
 - Recursive directory processing
@@ -24,64 +25,59 @@ npm install
 npm run build
 ```
 
-## CLI Usage
+## Usage
 
-```
-$ langcon --help
-
-Usage
-  $ langcon [options]
-
-Options
-  -i, --input <path>       Input file or directory path
-  -o, --output <path>      Output directory path
-  -f, --from <language>    Source language (python, typescript, javascript)
-  -t, --to <language>      Target language (python, typescript, javascript)
-  -r, --recursive          Process directories recursively
-  --dry-run                Preview changes without writing files
-  -v, --verbose            Enable verbose output
-  --ignore <patterns>      Comma-separated patterns to ignore
-  --preserve-structure     Keep directory structure in output (default: true)
-  -h, --help               Show this help message
-  --version                Show version number
-
-Supported Languages
-  python (py)              Python source files (.py)
-  typescript (ts)          TypeScript source files (.ts)
-  javascript (js)          JavaScript source files (.js)
-```
-
-## Examples
-
-### Convert a single file
+Simply run `langcon` to start the interactive wizard:
 
 ```bash
-langcon -i ./src/main.py -o ./dist -f python -t typescript
+langcon
 ```
 
-### Convert a directory recursively
+The wizard will guide you through:
+
+1. **Select source language** - Choose the language you're converting from (Python, TypeScript, JavaScript)
+2. **Select target language** - Choose the language you're converting to
+3. **Enter input path** - Specify the file or directory to convert
+4. **Enter output path** - Specify where to save converted files (optional, defaults to current directory)
+5. **Select conversion mode** - Choose from:
+   - Convert (write files)
+   - Dry run (preview only)
+   - Convert recursively
+   - Dry run recursively
+
+## Interactive Wizard
+
+```
+┌─────────────────────────────────────────┐
+│ Langcon - Code Language Converter       │
+│                                         │
+│ Step 1/5 • From: python → To: typescript│
+│                                         │
+│ Select source language:                 │
+│ > Python                                │
+│   TypeScript                            │
+│   JavaScript                            │
+└─────────────────────────────────────────┘
+```
+
+Use arrow keys to navigate and Enter to select.
+
+## Example: Converting Test Fixtures
+
+To convert the included Python test fixtures to TypeScript:
 
 ```bash
-langcon -i ./python-project -o ./ts-output -f py -t ts -r
+langcon
 ```
 
-### Preview changes without writing (dry run)
+Then follow the wizard:
+1. Select **Python** as source language
+2. Select **TypeScript** as target language
+3. Enter `./tests/fixtures` as input path
+4. Enter `./output` as output path (or press Enter to use current directory)
+5. Select **Convert (write files)** or **Dry run (preview only)**
 
-```bash
-langcon -i ./src -o ./out -f python -t typescript --dry-run
-```
-
-### Convert with verbose output
-
-```bash
-langcon -i ./code.py -o ./out -f python -t typescript --verbose
-```
-
-### Ignore specific patterns
-
-```bash
-langcon -i ./src -o ./out -f python -t typescript --ignore "__pycache__,*.pyc,test_*"
-```
+This will convert `tests/fixtures/simple.py` and `tests/fixtures/types.py` to TypeScript.
 
 ## Development
 
@@ -109,7 +105,7 @@ npm link        # Creates global symlink (only needed once)
 Now you can run `langcon` from anywhere:
 
 ```bash
-langcon --help
+langcon
 ```
 
 To unlink when done:
@@ -134,7 +130,7 @@ npm test
 
 ```bash
 # After building
-node dist/cli.js -i ./tests/fixtures/simple.py -o ./output -f python -t typescript --dry-run
+node dist/cli.js
 ```
 
 ## Project Structure
@@ -152,6 +148,13 @@ langcon/
 │   │   └── typescript/      # TypeScript generator
 │   ├── rules/               # Conversion rules
 │   ├── components/          # Ink UI components
+│   │   ├── ConversionWizard.tsx   # Step-by-step wizard
+│   │   ├── LanguageSelect.tsx     # Language selection
+│   │   ├── PathInput.tsx          # Path input field
+│   │   ├── OptionsSelect.tsx      # Conversion options
+│   │   ├── ConversionProgress.tsx # Progress display
+│   │   ├── ConversionSummary.tsx  # Results summary
+│   │   └── ErrorDisplay.tsx       # Error display
 │   └── services/            # File system services
 ├── tests/
 │   ├── fixtures/            # Test fixture files
@@ -164,6 +167,12 @@ langcon/
 | From   | To         | Status    |
 | ------ | ---------- | --------- |
 | Python | TypeScript | Supported |
+
+## Dependencies
+
+- [ink](https://github.com/vadimdemedes/ink) - React for CLI
+- [@inkjs/ui](https://github.com/vadimdemedes/ink-ui) - UI components for Ink (Select, TextInput)
+- [react](https://react.dev/) - React 19
 
 ## License
 

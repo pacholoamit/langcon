@@ -22,19 +22,15 @@ This document outlines the tasks required to make Langcon a fully-featured code 
   - [x] Preserve directory structure in output
   - [x] Map source file extensions to target extensions
 
-### 1.2 CLI Enhancement
+### 1.2 TUI Interface (REFACTORED)
 
-- [x] Update `cli.tsx` with comprehensive options
-  - [x] `--input, -i <path>` - Input file or directory
-  - [x] `--output, -o <path>` - Output directory
-  - [x] `--from, -f <lang>` - Source language
-  - [x] `--to, -t <lang>` - Target language
-  - [x] `--recursive, -r` - Process directories recursively
-  - [x] `--dry-run` - Preview changes without writing
-  - [x] `--verbose, -v` - Verbose output
-  - [ ] `--config, -c <path>` - Configuration file path
-  - [x] `--ignore <patterns>` - Patterns to ignore
-  - [x] `--preserve-structure` - Keep directory structure
+- [x] Convert from CLI argument parsing (meow) to interactive TUI
+  - [x] Create `LanguageSelect` component for source/target language selection
+  - [x] Create `PathInput` component for file/directory path input
+  - [x] Create `OptionsSelect` component for conversion mode selection
+  - [x] Create `ConversionWizard` component for step-by-step wizard flow
+  - [x] Update `cli.tsx` to use TUI instead of argument parsing
+  - [x] Remove `meow` dependency
 - [ ] Implement configuration file support (`.langconrc`, `langcon.config.js`)
 
 ### 1.3 Adapter Registry
@@ -70,9 +66,11 @@ This document outlines the tasks required to make Langcon a fully-featured code 
 
 ### 2.2 Interactive Mode
 
-- [ ] Implement interactive file selection
+- [x] Implement interactive TUI wizard with step-by-step flow
+- [x] Create language selection using @inkjs/ui Select component
+- [x] Create path input using @inkjs/ui TextInput component
+- [x] Create conversion mode selection (convert, dry-run, recursive options)
 - [ ] Add confirmation prompts for destructive operations
-- [ ] Create language selection wizard for unknown file types
 
 ---
 
@@ -263,7 +261,13 @@ This document outlines the tasks required to make Langcon a fully-featured code 
 3. **Conversion Summary** - Display statistics after conversion
 4. **Basic Testing** - Unit tests for parser, generator, services, and integration tests
 
-## Sprint 3 (Next)
+### Sprint 3 (COMPLETED)
+
+1. **TUI Refactor** - Converted CLI from argument parsing to interactive TUI
+2. **Wizard Components** - Created LanguageSelect, PathInput, OptionsSelect, ConversionWizard
+3. **Removed meow dependency** - Now uses @inkjs/ui for interactive components
+
+## Sprint 4 (Next)
 
 1. **f-string Support** - Parse Python f-strings
 2. **Comprehension Support** - Convert list/dict comprehensions

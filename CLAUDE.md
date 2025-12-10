@@ -2,15 +2,15 @@
 
 ## Project Overview
 
-**Langcon** is a CLI tool for converting source code between programming languages. Built with [Ink](https://github.com/vadimdemedes/ink) for React-based command-line interfaces.
+**Langcon** is a TUI (Terminal User Interface) tool for converting source code between programming languages. Built with [Ink](https://github.com/vadimdemedes/ink) and [@inkjs/ui](https://github.com/vadimdemedes/ink-ui) for React-based interactive command-line interfaces.
 
 ## Tech Stack
 
 - **Runtime**: Node.js >= 16
 - **Language**: TypeScript 5.x
-- **CLI Framework**: Ink 4.x (React for CLI)
-- **Argument Parsing**: meow 11.x
-- **UI Library**: React 18.x
+- **TUI Framework**: Ink 6.x (React for CLI)
+- **UI Components**: @inkjs/ui 2.x (Select, TextInput)
+- **UI Library**: React 19.x
 - **Testing**: AVA
 - **Linting**: XO with React plugin
 - **Formatting**: Prettier
@@ -44,12 +44,20 @@ langcon/
 │   │   ├── base.ts          # Base conversion rules
 │   │   └── python-to-ts.ts  # Python -> TypeScript rules
 │   ├── components/          # Ink UI components
-│   │   └── converter.tsx    # Conversion UI component
-│   └── utils/
-│       ├── file.ts          # File system utilities
-│       └── logger.ts        # Logging utilities
+│   │   ├── ConversionWizard.tsx   # Step-by-step wizard
+│   │   ├── LanguageSelect.tsx     # Language selection component
+│   │   ├── PathInput.tsx          # Path input component
+│   │   ├── OptionsSelect.tsx      # Conversion options component
+│   │   ├── ConversionProgress.tsx # Progress display
+│   │   ├── ConversionSummary.tsx  # Results summary
+│   │   └── ErrorDisplay.tsx       # Error display
+│   └── services/
+│       ├── file-service.ts  # File system operations
+│       └── path-resolver.ts # Path handling utilities
+├── tests/
+│   ├── fixtures/            # Test fixture files
+│   └── conversion.test.js   # Test suite
 ├── dist/                    # Compiled output
-├── test.tsx                 # Tests
 ├── package.json
 ├── tsconfig.json
 └── CLAUDE.md
@@ -112,9 +120,8 @@ npm run dev          # Watch mode compilation
 npm run build        # Build for production
 npm run test         # Run tests with linting
 
-# CLI Usage
-langcon --input <dir> --output <dir> --from python --to typescript
-langcon -i ./src -o ./dist -f py -t ts
+# TUI Usage
+langcon              # Starts the interactive TUI wizard
 ```
 
 ## Adding a New Language Adapter
@@ -145,4 +152,5 @@ npm test  # Runs prettier, xo, and ava
 1. **Language-agnostic AST**: Intermediate representation allows N×M language support with N+M implementations
 2. **Rule-based transformation**: Separation of parsing/generation from transformation logic
 3. **Polymorphic adapters**: Easy extension for new languages
-4. **Ink-based UI**: Rich CLI experience with progress indicators and interactive prompts
+4. **Ink-based TUI**: Rich interactive experience with step-by-step wizard, progress indicators, and results summary
+5. **@inkjs/ui components**: Uses Select for language selection, TextInput for path input
